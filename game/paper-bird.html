@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper Bird — one prompt, one game</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #7ec8f7; overflow: hidden; }
+  canvas { display: block; margin: 0 auto; }
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="720"></canvas>
+<script>
+"use strict";
+// Paper Bird — built from one prompt. Single file, canvas, no assets, no network.
+const cv = document.getElementById("game");
+const ctx = cv.getContext("2d");
+const W = 1280, H = 720;
+const GROUND = 640;
+const DEMO = new URLSearchParams(location.search).has("demo");
+
+const bird = { x: 300, y: 300, vy: 0, rot: 0, flap: 0 };
+let gates = [];          // {x, gapY, gapH, passed}
+let clouds = [];         // {x, y, s, v}
+let score = 0;
+let best = 0;
+try { best = parseInt(localStorage.getItem("paper-bird-best") || "0", 10) || 0; } catch (e) {}
+let mode = "start";      // start | play | over
+let frames = 0;
+let speed = 3.4;
+let sinceGate = 0;
+let overAt = 0;
+
+function reset() {
+  bird.y = 300; bird.vy = 0; bird.rot = 0;
+  gates = []; score = 0; frames = 0; speed = 3.4; sinceGate = 0;
+  mode = "play";
+  // demo: a gate already on screen so the score climbs within seconds
+  if (DEMO) { gates.push({ x: 700, gapY: 260, gapH: 185, passed: false }); sinceGate = 40; }
+}
+function addGate() {
+  const gapH = 185;
+  const gapY = 120 + Math.random() * (GROUND - 140 - gapH);
+  gates.push({ x: W + 40, gapY: gapY, gapH: gapH, passed: false });
+}
+function flap() {
+  if (mode === "start") { reset(); }
+  else if (mode === "over") { if (frames - overAt > 30) reset(); }
+  else if (mode === "play") { bird.vy = -7; bird.flap = 8; }
+}
+addEventListener("keydown", (e) => {
+  if (e.code === "Space" || e.code === "ArrowUp") { e.preventDefault(); flap(); }
+  if (e.code === "KeyR" && mode === "over") reset();
+});
+addEventListener("pointerdown", flap);
+
+for (let i = 0; i < 6; i++)
+  clouds.push({ x: Math.random() * W, y: 40 + Math.random() * 200, s: 0.6 + Math.random() * 0.9, v: 0.3 + Math.random() * 0.4 });
+
+function die() {
+  mode = "over"; overAt = frames;
+  if (score > best) {
+    best = score;
+    try { localStorage.setItem("paper-bird-best", String(best)); } catch (e) {}
+  }
+}
+
+function update(dt) {
+  frames += dt;
+  for (const c of clouds) { c.x -= c.v * dt; if (c.x < -160) { c.x = W + 80; c.y = 40 + Math.random() * 200; } }
+  if (DEMO && mode === "over" && frames - overAt > 60) { reset(); return; }
+  if (mode !== "play") return;
+  bird.vy = Math.min(bird.vy + 0.5 * dt, 12);
+  bird.y += bird.vy * dt;
+  bird.rot = Math.max(-0.45, Math.min(0.9, bird.vy * 0.06));
+  if (bird.flap > 0) bird.flap -= dt;
+  sinceGate += dt;
+  if (sinceGate > 96) { addGate(); sinceGate = 0; }
+  speed = Math.min(5.2, 3.4 + score * 0.06);
+  const spd = DEMO ? Math.min(6.5, speed * 1.3) : speed;
+  for (const g of gates) {
+    g.x -= spd * dt;
+    if (!g.passed && g.x + 70 < bird.x) { g.passed = true; score++; }
+  }
+  gates = gates.filter((g) => g.x > -100);
+  // collisions
+  const bx = bird.x, by = bird.y, r = 20;
+  if (by + r >= GROUND || by - r <= 0) { bird.y = Math.min(by, GROUND - r); die(); return; }
+  for (const g of gates) {
+    if (bx + r > g.x && bx - r < g.x + 70) {
+      if (by - r < g.gapY || by + r > g.gapY + g.gapH) { die(); return; }
+    }
+  }
+  // demo autopilot: flap toward the next gap centre, predictively
+  if (DEMO) {
+    const next = gates.find((g) => g.x + 70 > bird.x - 10);
+    if (next) {
+      const target = next.gapY + next.gapH / 2;
+      // small, frequent corrections: flap while descending below the centre
+      if (bird.y > 100 && bird.y > target - 25 && bird.vy > -1.5) flap();
+    } else if (bird.y > 340 && bird.vy > 0) flap();
+  }
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawBird() {
+  ctx.save();
+  ctx.translate(bird.x, bird.y);
+  ctx.rotate(bird.rot);
+  // paper body
+  ctx.fillStyle = "#ffffff";
+  ctx.strokeStyle = "#d7dee8";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-26, 0); ctx.lineTo(26, -6); ctx.lineTo(10, 10); ctx.lineTo(-8, 12);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  // folded wing (flaps)
+  const w = bird.flap > 0 ? -14 : -4;
+  ctx.fillStyle = "#bfe3ff";
+  ctx.beginPath();
+  ctx.moveTo(-8, 0); ctx.lineTo(14, w - 8); ctx.lineTo(4, 8);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  // beak + eye
+  ctx.fillStyle = "#ff9f1c";
+  ctx.beginPath(); ctx.moveTo(24, -6); ctx.lineTo(34, -2); ctx.lineTo(24, 2); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#1c2733";
+  ctx.beginPath(); ctx.arc(14, -4, 3.2, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function drawGate(g) {
+  // bamboo stalk above + below the gap
+  ctx.fillStyle = "#2fae4e";
+  ctx.strokeStyle = "#1d7a33";
+  ctx.lineWidth = 3;
+  roundRect(g.x, -8, 70, g.gapY + 8, 10); ctx.fill(); ctx.stroke();
+  roundRect(g.x, g.gapY + g.gapH, 70, GROUND - g.gapY - g.gapH + 8, 10); ctx.fill(); ctx.stroke();
+  // bamboo joints
+  ctx.strokeStyle = "#1d7a33";
+  ctx.lineWidth = 4;
+  for (const y of [g.gapY - 60, g.gapY - 130, g.gapY + g.gapH + 70, g.gapY + g.gapH + 140]) {
+    if (y > 0 && y < GROUND) { ctx.beginPath(); ctx.moveTo(g.x + 4, y); ctx.lineTo(g.x + 66, y); ctx.stroke(); }
+  }
+  // leaf tuft on top
+  ctx.fillStyle = "#37c25a";
+  ctx.beginPath(); ctx.ellipse(g.x + 35, 6, 34, 12, 0, 0, Math.PI * 2); ctx.fill();
+}
+
+function draw() {
+  // sky
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, "#6ec1f5"); sky.addColorStop(0.65, "#aee3ff"); sky.addColorStop(1, "#ffe9a8");
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+  // sun
+  ctx.fillStyle = "#ffd94d";
+  ctx.beginPath(); ctx.arc(1090, 110, 52, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "rgba(255,217,77,0.35)";
+  ctx.beginPath(); ctx.arc(1090, 110, 74, 0, Math.PI * 2); ctx.fill();
+  // clouds
+  ctx.fillStyle = "rgba(255,255,255,0.92)";
+  for (const c of clouds) {
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, 70 * c.s, 26 * c.s, 0, 0, Math.PI * 2);
+    ctx.ellipse(c.x + 44 * c.s, c.y + 8 * c.s, 48 * c.s, 20 * c.s, 0, 0, Math.PI * 2);
+    ctx.ellipse(c.x - 48 * c.s, c.y + 10 * c.s, 42 * c.s, 18 * c.s, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // distant hills
+  ctx.fillStyle = "#8fd694";
+  ctx.beginPath(); ctx.moveTo(0, GROUND);
+  ctx.quadraticCurveTo(320, GROUND - 90, 640, GROUND - 20);
+  ctx.quadraticCurveTo(960, GROUND - 110, 1280, GROUND - 30);
+  ctx.lineTo(1280, GROUND); ctx.closePath(); ctx.fill();
+  // gates
+  for (const g of gates) drawGate(g);
+  // ground
+  ctx.fillStyle = "#7ec850"; ctx.fillRect(0, GROUND, W, H - GROUND);
+  ctx.fillStyle = "#5da83c"; ctx.fillRect(0, GROUND, W, 8);
+  // bird
+  drawBird();
+  // score
+  ctx.fillStyle = "#1c2733";
+  ctx.font = "bold 64px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  if (mode === "play" || mode === "over") ctx.fillText(String(score), W / 2, 92);
+  ctx.font = "bold 26px system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("BEST " + best, 24, 52);
+  ctx.textAlign = "right";
+  ctx.fillText("PAPER BIRD", W - 24, 52);
+  ctx.textAlign = "center";
+  if (mode === "start") {
+    ctx.fillStyle = "rgba(20,30,45,0.55)";
+    roundRect(W / 2 - 420, 190, 840, 300, 28); ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 84px system-ui, sans-serif";
+    ctx.fillText("PAPER BIRD", W / 2, 300);
+    ctx.font = "28px system-ui, sans-serif";
+    ctx.fillText("One prompt. One game. Built by my AI agent.", W / 2, 352);
+    ctx.font = "bold 34px system-ui, sans-serif";
+    ctx.fillStyle = "#ffe45e";
+    ctx.fillText("SPACE / CLICK / TAP to flap", W / 2, 420);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "24px system-ui, sans-serif";
+    ctx.fillText("Fly through the bamboo gaps — don't touch anything.", W / 2, 462);
+  }
+  if (mode === "over") {
+    ctx.fillStyle = "rgba(20,30,45,0.55)";
+    roundRect(W / 2 - 380, 200, 760, 280, 28); ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 72px system-ui, sans-serif";
+    ctx.fillText("GAME OVER", W / 2, 300);
+    ctx.font = "bold 40px system-ui, sans-serif";
+    ctx.fillText("Score " + score + "   •   Best " + best, W / 2, 366);
+    ctx.font = "bold 32px system-ui, sans-serif";
+    ctx.fillStyle = "#ffe45e";
+    ctx.fillText("Press R or click to fly again", W / 2, 428);
+  }
+}
+
+function loop() {
+  const now = performance.now();
+  let dt = (now - lastT) / 16.667;
+  lastT = now;
+  if (!(dt > 0)) dt = 1;
+  if (dt > 6) dt = 6;
+  update(dt); draw(); requestAnimationFrame(loop);
+}
+let lastT = performance.now();
+if (DEMO) reset();
+window.__game = {
+  get score() { return score; },
+  get best() { return best; },
+  get mode() { return mode; },
+  get birdY() { return Math.round(bird.y); },
+  get gates() { return gates.length; },
+  get gateX() { return gates.length ? Math.round(gates[0].x) : -1; },
+  get frames() { return Math.round(frames); }
+};
+loop();
+</script>
+</body>
+</html>
