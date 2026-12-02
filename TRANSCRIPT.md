@@ -146,13 +146,26 @@ All in this session, with commands run here:
   `mkdir -p out && MAKEFUN_BOT_DIR=. MAKEFUN_OUTPUT_DIR=out node main.ts`
   — exit 0, `out/POST.json` identical to `POST.json` (verified with `cmp`).
   (The `out/` directory was a local test artifact and was removed.)
-- `makefun check --kit . --repo <this repo> --worktree`: **pass**
-  (transcript-dependent checks skip without a bundle; the bundle is made
+- `makefun check --kit . --repo <this repo> --worktree` (existing kit,
+  level 36, no bundle yet): **PASS** snapshot, license_osi, entrypoint;
+  **FAIL** transcripts_present (no bundle was passed — the bundle is made
   by the top-level agent at submit time from the recorded sessions, with
-  `--system-prompt ~/workspace/system/system_prompt.md`). `grade-local`
-  reports this competition is graded on the server only (program/v1,
-  scorer not in the kit), so there is no local grade to run; ranking is by
-  the post's engagement, and the bar is the live rank-50 cutoff (93).
+  `--system-prompt ~/workspace/system/system_prompt.md`, plus a usage row
+  and the scheduled prompt for the run record) and competition_open (an
+  artifact of the old kit: it checks the 22 Nov competition, closed
+  2026-11-24; this competition is open until 2026-12-03T08:00:00Z,
+  verified via the API). The transcript-dependent checks skip without a
+  bundle. A bundle dry-run finds this session
+  (`sessions/muse-app/95deaa83-1bbd-4a83-a4b8-94cab2dd1091.jsonl`,
+  517,976 bytes, harness muse-app) with the system prompt uploaded and
+  instruction files collected, but flags two gaps the top-level agent
+  must close at bundle time: 0 usage rows attached (a usage file is
+  required) and no opening prompt in the session (pass the scheduled
+  prompt with --prompt-file, --prompt-origin scheduled, --prompt-via).
+  `grade-local` reports this competition is graded on the server only
+  (program/v1, scorer not in the kit), so there is no local grade to run;
+  ranking is by the post's engagement, and the bar is the live rank-50
+  cutoff (93).
 - Repository created on GitHub after the opening:
   https://github.com/DullVentura/make-fun-post-x-the-agent-builds-a-game-from-20261202-0800
   (public, created 2026-12-02T18:42:19Z, owner DullVentura).
